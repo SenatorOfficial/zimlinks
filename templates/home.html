@@ -1,10 +1,492 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-<title>Zimlinks</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zimlinks — Zimbabwe WhatsApp Group Directory</title>
+  <style>
+    :root {
+      --bg: #0b141a;
+      --panel: #111b21;
+      --card: #18252d;
+      --accent: #25d366;
+      --accent-dark: #075e54;
+      --text: #e9edef;
+      --muted: #8696a0;
+      --border: #2a3942;
+      --gold: #f5c542;
+      --danger: #e05d5d;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .nav {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 14px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 1.35rem;
+      font-weight: 800;
+      color: var(--accent);
+    }
+    .brand span.zw {
+      font-size: 0.75rem;
+      color: var(--gold);
+      border: 1px solid rgba(245,197,66,0.4);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+    .nav-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .btn {
+      border: none;
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.9rem;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-wa { background: var(--accent); color: #072212; }
+    .btn-wa:hover { filter: brightness(1.06); }
+    .btn-ghost { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+    .btn-danger { background: rgba(224,93,93,0.16); color: #ff9999; border: 1px solid rgba(224,93,93,0.35); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 18px 60px; }
+    .hero {
+      background: linear-gradient(135deg, #075e54 0%, #111b21 68%);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 26px;
+      margin-bottom: 20px;
+    }
+    .hero h1 { font-size: clamp(1.6rem, 3.5vw, 2.3rem); margin-bottom: 8px; }
+    .hero p { color: #d1dadf; max-width: 680px; margin-bottom: 18px; }
+    .filters {
+      display: grid;
+      grid-template-columns: 2fr 1fr 1fr auto;
+      gap: 10px;
+    }
+    input, select, textarea {
+      width: 100%;
+      padding: 11px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    .chips {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 16px 0 22px;
+    }
+    .chip {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip.active { background: var(--accent); color: #072212; border-color: var(--accent); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .tag {
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--card);
+      color: var(--accent);
+      border: 1px solid var(--border);
+    }
+    .tag.city { color: var(--gold); }
+    .card h3 { font-size: 1.1rem; margin-bottom: 6px; }
+    .desc { color: var(--muted); font-size: 0.9rem; line-height: 1.45; }
+    .foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+      flex-wrap: wrap;
+    }
+    .small { font-size: 0.8rem; color: var(--muted); }
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 440px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 5px; }
+    .err { color: #ff9999; font-size: 0.86rem; margin-bottom: 10px; }
+    .ok { color: var(--accent); font-size: 0.86rem; margin-bottom: 10px; }
+    @media (max-width: 780px) {
+      .filters { grid-template-columns: 1fr; }
+    }
+  </style>
 </head>
 <body>
-<h1>Welcome to Zimlinks</h1>
-<p>Site is running properly.</p>
+  <header>
+    <div class="nav">
+      <div class="brand">Zimlinks <span class="zw">ZW WHATSAPP</span></div>
+      <div class="nav-actions" id="navActions">
+        <button class="btn btn-wa" onclick="openSubmitModal()">+ Submit Group</button>
+        <button class="btn btn-ghost" onclick="openAuthModal('login')">Log In</button>
+        <button class="btn btn-ghost" onclick="openAuthModal('register')">Sign Up</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <section class="hero">
+      <h1>Find & Share Zimbabwe WhatsApp Groups</h1>
+      <p>Browse verified <code>chat.whatsapp.com</code> communities across trading, chess, tech, business, campus life, and local hubs.</p>
+      <div class="filters">
+        <input id="qInput" type="search" placeholder="Search groups (e.g. Harare, Forex, Chess, Flask)..." oninput="loadGroups()" />
+        <select id="catSelect" onchange="syncChipsAndLoad()">
+          <option value="All">All Categories</option>
+          {% for c in categories %}
+          <option value="{{ c }}">{{ c }}</option>
+          {% endfor %}
+        </select>
+        <select id="citySelect" onchange="loadGroups()">
+          <option value="All">All Locations</option>
+          <option value="Harare">Harare</option>
+          <option value="Bulawayo">Bulawayo</option>
+          <option value="Masvingo">Masvingo</option>
+          <option value="Gutu">Gutu</option>
+          <option value="Mutare">Mutare</option>
+          <option value="Nationwide">Nationwide</option>
+        </select>
+        <button class="btn btn-ghost" id="mineBtn" onclick="toggleMine()">My Groups</button>
+      </div>
+    </section>
+
+    <div class="chips" id="chips">
+      <button class="chip active" data-cat="All" onclick="pickChip('All')">All</button>
+      {% for c in categories %}
+      <button class="chip" data-cat="{{ c }}" onclick="pickChip('{{ c }}')">{{ c }}</button>
+      {% endfor %}
+    </div>
+
+    <div class="grid" id="groupsGrid"></div>
+  </div>
+
+  <div class="modal-bg" id="submitModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+        <h3>Submit WhatsApp Group</h3>
+        <button class="btn btn-ghost" style="padding:4px 10px;" onclick="closeModal('submitModal')">✕</button>
+      </div>
+      <div id="submitMsg"></div>
+      <form onsubmit="submitGroup(event)">
+        <div class="field">
+          <label>Group Name</label>
+          <input id="gTitle" required minlength="3" maxlength="80" placeholder="e.g. Harare Chess & Rapid Hub" />
+        </div>
+        <div class="field">
+          <label>Category</label>
+          <select id="gCategory">
+            {% for c in categories %}
+            <option value="{{ c }}">{{ c }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>City / Region</label>
+          <input id="gCity" value="Harare" placeholder="Harare, Masvingo, Gutu, Nationwide..." />
+        </div>
+        <div class="field">
+          <label>WhatsApp Invite Link</label>
+          <input id="gUrl" type="url" required placeholder="https://chat.whatsapp.com/..." />
+        </div>
+        <div class="field">
+          <label>Short Description</label>
+          <textarea id="gDesc" rows="3" maxlength="280" placeholder="Rules, topic, or who should join..."></textarea>
+        </div>
+        <button class="btn btn-wa" style="width:100%;justify-content:center;" type="submit">Publish Group</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="authModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+        <h3 id="authTitle">Zimlinks Account</h3>
+        <button class="btn btn-ghost" style="padding:4px 10px;" onclick="closeModal('authModal')">✕</button>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:12px;">
+        <button class="btn btn-ghost" style="flex:1;justify-content:center;" id="tabLogin" onclick="setAuthMode('login')">Log In</button>
+        <button class="btn btn-ghost" style="flex:1;justify-content:center;" id="tabReg" onclick="setAuthMode('register')">Sign Up</button>
+      </div>
+      <div id="authMsg"></div>
+      <form onsubmit="submitAuth(event)">
+        <div class="field" id="userField" style="display:none;">
+          <label>Username</label>
+          <input id="authUser" placeholder="e.g. SenatorOfficial" />
+        </div>
+        <div class="field">
+          <label>Email</label>
+          <input id="authEmail" type="email" required placeholder="you@example.com" />
+        </div>
+        <div class="field">
+          <label>Password</label>
+          <input id="authPass" type="password" required minlength="6" placeholder="At least 6 characters" />
+        </div>
+        <button class="btn btn-wa" style="width:100%;justify-content:center;" type="submit" id="authBtn">Log In</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    let currentUser = null;
+    let authMode = "login";
+    let mineOnly = false;
+
+    function openModal(id) { document.getElementById(id).classList.add("open"); }
+    function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+
+    function renderNav() {
+      const el = document.getElementById("navActions");
+      if (currentUser) {
+        el.innerHTML = `
+          <span class="small">@${escapeHtml(currentUser.username)}</span>
+          <button class="btn btn-wa" onclick="openSubmitModal()">+ Submit Group</button>
+          <button class="btn btn-ghost" onclick="logout()">Sign Out</button>
+        `;
+      } else {
+        el.innerHTML = `
+          <button class="btn btn-wa" onclick="openSubmitModal()">+ Submit Group</button>
+          <button class="btn btn-ghost" onclick="openAuthModal('login')">Log In</button>
+          <button class="btn btn-ghost" onclick="openAuthModal('register')">Sign Up</button>
+        `;
+      }
+    }
+
+    function openAuthModal(mode) {
+      setAuthMode(mode);
+      document.getElementById("authMsg").innerHTML = "";
+      openModal("authModal");
+    }
+
+    function setAuthMode(mode) {
+      authMode = mode;
+      document.getElementById("userField").style.display = mode === "register" ? "block" : "none";
+      document.getElementById("authBtn").textContent = mode === "login" ? "Log In" : "Create Account";
+      document.getElementById("tabLogin").classList.toggle("btn-wa", mode === "login");
+      document.getElementById("tabReg").classList.toggle("btn-wa", mode === "register");
+    }
+
+    async function submitAuth(e) {
+      e.preventDefault();
+      const url = authMode === "login" ? "/api/auth/login" : "/api/auth/register";
+      const payload = {
+        email: document.getElementById("authEmail").value,
+        password: document.getElementById("authPass").value,
+      };
+      if (authMode === "register") payload.username = document.getElementById("authUser").value;
+
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        document.getElementById("authMsg").innerHTML = `<div class="err">${escapeHtml(data.error)}</div>`;
+        return;
+      }
+      currentUser = data.user;
+      renderNav();
+      closeModal("authModal");
+      loadGroups();
+    }
+
+    async function logout() {
+      await fetch("/api/auth/logout", { method: "POST" });
+      currentUser = null;
+      mineOnly = false;
+      document.getElementById("mineBtn").classList.remove("btn-wa");
+      renderNav();
+      loadGroups();
+    }
+
+    function openSubmitModal() {
+      if (!currentUser) {
+        openAuthModal("register");
+        document.getElementById("authMsg").innerHTML = `<div class="err">Create an account or log in to submit a WhatsApp group.</div>`;
+        return;
+      }
+      document.getElementById("submitMsg").innerHTML = "";
+      openModal("submitModal");
+    }
+
+    async function submitGroup(e) {
+      e.preventDefault();
+      const res = await fetch("/api/groups", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: document.getElementById("gTitle").value,
+          category: document.getElementById("gCategory").value,
+          city: document.getElementById("gCity").value,
+          invite_url: document.getElementById("gUrl").value,
+          description: document.getElementById("gDesc").value,
+        }),
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        document.getElementById("submitMsg").innerHTML = `<div class="err">${escapeHtml(data.error)}</div>`;
+        return;
+      }
+      closeModal("submitModal");
+      e.target.reset();
+      loadGroups();
+    }
+
+    function pickChip(cat) {
+      document.getElementById("catSelect").value = cat;
+      syncChipsAndLoad();
+    }
+
+    function syncChipsAndLoad() {
+      const cat = document.getElementById("catSelect").value;
+      document.querySelectorAll(".chip").forEach(ch => ch.classList.toggle("active", ch.dataset.cat === cat));
+      loadGroups();
+    }
+
+    function toggleMine() {
+      if (!currentUser) {
+        openAuthModal("login");
+        return;
+      }
+      mineOnly = !mineOnly;
+      document.getElementById("mineBtn").classList.toggle("btn-wa", mineOnly);
+      loadGroups();
+    }
+
+    function escapeHtml(str) {
+      return String(str || "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    async function loadGroups() {
+      const params = new URLSearchParams({
+        q: document.getElementById("qInput").value,
+        category: document.getElementById("catSelect").value,
+        city: document.getElementById("citySelect").value,
+        mine: mineOnly ? "1" : "0",
+      });
+      const res = await fetch("/api/groups?" + params.toString());
+      const data = await res.json();
+      const grid = document.getElementById("groupsGrid");
+
+      if (!data.groups.length) {
+        grid.innerHTML = `<div class="card"><div class="desc">No WhatsApp groups match your filters yet.</div></div>`;
+        return;
+      }
+
+      grid.innerHTML = data.groups.map(g => {
+        const canDelete = currentUser && g.user_id === currentUser.id;
+        return `
+          <article class="card">
+            <div>
+              <div class="meta">
+                <span class="tag">${escapeHtml(g.category)}</span>
+                <span class="tag city">${escapeHtml(g.city)}</span>
+              </div>
+              <h3>${escapeHtml(g.title)}</h3>
+              <p class="desc">${escapeHtml(g.description || "Community WhatsApp group.")}</p>
+            </div>
+            <div class="foot">
+              <div class="small">by ${escapeHtml(g.submitter || "Member")} • ${g.clicks} joins</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <a class="btn btn-wa" href="/go/${g.id}" target="_blank" rel="noopener noreferrer" onclick="setTimeout(loadGroups, 400)">Join</a>
+                <button class="btn btn-ghost" onclick="copyInvite('${escapeHtml(g.invite_url)}')">Copy</button>
+                <button class="btn btn-ghost" onclick="reportGroup(${g.id})">Report</button>
+                ${canDelete ? `<button class="btn btn-danger" onclick="deleteGroup(${g.id})">Delete</button>` : ""}
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    function copyInvite(url) {
+      navigator.clipboard?.writeText(url);
+    }
+
+    async function reportGroup(id) {
+      await fetch(`/api/groups/${id}/report`, { method: "POST" });
+      loadGroups();
+    }
+
+    async function deleteGroup(id) {
+      await fetch(`/api/groups/${id}`, { method: "DELETE" });
+      loadGroups();
+    }
+
+    (async function init() {
+      const res = await fetch("/api/auth/me");
+      const data = await res.json();
+      currentUser = data.user || null;
+      renderNav();
+      loadGroups();
+    })();
+  </script>
 </body>
 </html>
