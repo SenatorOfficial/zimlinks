@@ -1,334 +1,274 @@
 import os
 import re
-import sqlite3
 import secrets
-from datetime import datetime
-from functools import wraps
-from urllib.parse import urlparse
+import sqlite3
 from flask import (
-    Flask, render_template, request, jsonify,
-    session, redirect, url_for, g
+    Flask,
+    render_template,
+    request,
+    redirect,
+    url_for,
+    session,
+    flash,
 )
-from werkzeug.security import generate_password_hash, check_password_hash
 
-app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
-app.config["SESSION_COOKIE_HTTPONLY"] = True
-app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app = Flask(
+    __name__, template_folder="templates", static_folder="app/static"
+)
+app.secret_key = os.environ.get(
+    "SECRET_KEY"
+) or secrets.token_hex(32)
 
+# Database Setup
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# Fallback to local DB_PATH if os.path.join(BASE_DIR, "app", "data", "zinlinks.db")
+# or os.path.join(BASE_DIR, "data", "zinlinks.db")
 DB_PATH = os.environ.get("DATABASE_PATH") or os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "zimlinks.db"
+    BASE_DIR, "zinlinks.db"
 )
 
 CATEGORIES = [
     "Forex & Trading",
-    "Chess & Esports",
-    "Tech & Coding",
-    "Business & Side Hustles",
-    "Jobs & Opportunities",
-    "Campus & Study",
-    "Community & Social",
-    "Gaming",
+    "Tech & Software",
+    "Business & Startups",
+    "Education & Skills",
+    "Chess & Sports",
+    "Gaming & Esports",
+    "Health & Fitness",
+    "Community & Socialites",
+    "General / Other",
 ]
 
-def get_db():
-    if "db" not in g:
-        conn = sqlite3.connect(DB_PATH)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON")
-        g.db = conn
-    return g.db
-
-@app.teardown_appcontext
-def close_db(error=None):
-    db = g.pop("db", None)
-    if db is not None:
-        db.close()
 
 def init_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.executescript("""
-        CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            username TEXT NOT NULL,
-            email TEXT NOT NULL UNIQUE,
-            password_hash TEXT NOT NULL,
-            created_at TEXT NOT NULL
-        );
-
-        CREATE TABLE IF NOT EXISTS groups (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-            title TEXT NOT NULL,
-            category TEXT NOT NULL,
-            city TEXT NOT NULL DEFAULT 'Harare',
-            invite_url TEXT NOT NULL,
-            description TEXT NOT NULL DEFAULT '',
-            clicks INTEGER NOT NULL DEFAULT 0,
-            reports INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL
-        );
-    """)
-
-    count = conn.execute("SELECT COUNT(*) AS cnt FROM groups").fetchone()["cnt"]
-    if count == 0:
-        now = datetime.utcnow().isoformat() + "Z"
-        seeds = [
-            (
-                None,
-                "Harare Forex & Synthetics Desk",
-                "Forex & Trading",
-                "Harare",
-                "https://chat.whatsapp.com/example-harare-forex",
-                "Daily session breakdowns, risk management, and MT5 chart notes.",
-                14,
-                0,
-                now,
-            ),
-            (
-                None,
-                "Zimbabwe Rapid Chess Club",
-                "Chess & Esports",
-                "Nationwide",
-                "https://chat.whatsapp.com/example-zw-chess",
-                "Weekend rapid pairings, puzzle threads, and tournament announcements.",
-                22,
-                0,
-                now,
-            ),
-            (
-                None,
-                "Python, Flask & Android Builders ZW",
-                "Tech & Coding",
-                "Harare",
-                "https://chat.whatsapp.com/example-zw-devs",
-                "Code reviews, deployment help, and local developer meetups.",
-                9,
-                0,
-                now,
-            ),
-            (
-                None,
-                "Masvingo & Gutu Entrepreneurs",
-                "Business & Side Hustles",
-                "Masvingo",
-                "https://chat.whatsapp.com/example-masvingo-biz",
-                "Suppliers, agritech notes, invoicing tips, and local trade leads.",
-                11,
-                0,
-                now,
-            ),
-        ]
-        conn.executemany(
-            """INSERT INTO groups
-               (user_id, title, category, city, invite_url, description, clicks, reports, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            seeds,
+    os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS groups (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                category TEXT NOT NULL,
+                join_url TEXT NOT NULL,
+                description TEXT,
+                country TEXT NOT NULL,
+                clicks INTEGER DEFAULT 0,
+                status TEXT DEFAULT 'pending',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS admin_activity (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                action TEXT NOT NULL,
+                details TEXT,
+                performed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """
         )
-    conn.commit()
-    conn.close()
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT COUNT(*) AS count FROM users WHERE username = 'admin'"
+        )
+        count = cursor.fetchone()[0]
+        if count == 0:
+            cursor.execute(
+                "INSERT INTO users (username, password_hash) VALUES (?, ?)",
+                ("admin", "admin123"),
+            )
+            conn.commit()
 
-def current_user():
-    uid = session.get("user_id")
-    if not uid:
-        return None
-    row = get_db().execute(
-        "SELECT id, username, email, created_at FROM users WHERE id = ?",
-        (uid,),
-    ).fetchone()
-    return dict(row) if row else None
 
-def is_valid_whatsapp_invite(url: str) -> bool:
-    try:
-        parsed = urlparse(url.strip())
-    except Exception:
-        return False
-    if parsed.scheme != "https":
-        return False
-    host = (parsed.netloc or "").lower()
-    if host not in ("chat.whatsapp.com", "www.chat.whatsapp.com"):
-        return False
-    path = parsed.path.strip("/")
-    return len(path) >= 4
+def get_db_connection():
+    if not os.path.exists(DB_PATH):
+        init_db()
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
 
-def login_required_json(fn):
-    @wraps(fn)
-    def wrapper(*args, **kwargs):
-        if not session.get("user_id"):
-            return jsonify({"ok": False, "error": "Sign in to submit or manage groups."}), 401
-        return fn(*args, **kwargs)
-    return wrapper
 
 @app.route("/")
-def index():
-    return render_template("index.html", categories=CATEGORIES)
+def home():
+    category = request.args.get("category", "")
+    country = request.args.get("country", "")
+    search = request.args.get("search", "")
 
-@app.route("/api/health")
-def health():
-    return jsonify({"ok": True, "service": "Zimlinks"})
-
-@app.route("/api/auth/me")
-def auth_me():
-    return jsonify({"ok": True, "user": current_user()})
-
-@app.route("/api/auth/register", methods=["POST"])
-def auth_register():
-    data = request.get_json(silent=True) or {}
-    username = (data.get("username") or "").strip()
-    email = (data.get("email") or "").strip().lower()
-    password = data.get("password") or ""
-
-    if len(username) < 2 or len(username) > 32:
-        return jsonify({"ok": False, "error": "Username must be 2–32 characters."}), 400
-    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
-        return jsonify({"ok": False, "error": "Enter a valid email address."}), 400
-    if len(password) < 6:
-        return jsonify({"ok": False, "error": "Password must be at least 6 characters."}), 400
-
-    db = get_db()
-    if db.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone():
-        return jsonify({"ok": False, "error": "An account with that email already exists."}), 409
-
-    now = datetime.utcnow().isoformat() + "Z"
-    cur = db.execute(
-        "INSERT INTO users (username, email, password_hash, created_at) VALUES (?, ?, ?, ?)",
-        (username, email, generate_password_hash(password), now),
-    )
-    db.commit()
-    session["user_id"] = cur.lastrowid
-    return jsonify({"ok": True, "user": current_user()}), 201
-
-@app.route("/api/auth/login", methods=["POST"])
-def auth_login():
-    data = request.get_json(silent=True) or {}
-    email = (data.get("email") or "").strip().lower()
-    password = data.get("password") or ""
-
-    row = get_db().execute(
-        "SELECT id, password_hash FROM users WHERE email = ?",
-        (email,),
-    ).fetchone()
-    if not row or not check_password_hash(row["password_hash"], password):
-        return jsonify({"ok": False, "error": "Invalid email or password."}), 401
-
-    session["user_id"] = row["id"]
-    return jsonify({"ok": True, "user": current_user()})
-
-@app.route("/api/auth/logout", methods=["POST"])
-def auth_logout():
-    session.pop("user_id", None)
-    return jsonify({"ok": True})
-
-@app.route("/api/groups", methods=["GET"])
-def list_groups():
-    q = (request.args.get("q") or "").strip().lower()
-    category = (request.args.get("category") or "").strip()
-    city = (request.args.get("city") or "").strip()
-    mine = request.args.get("mine") == "1"
-
-    sql = """
-        SELECT g.id, g.user_id, g.title, g.category, g.city, g.invite_url,
-               g.description, g.clicks, g.reports, g.created_at,
-               COALESCE(u.username, 'Zimlinks Verified') AS submitter
-        FROM groups g
-        LEFT JOIN users u ON g.user_id = u.id
-        WHERE g.reports < 5
-    """
+    query = "SELECT * FROM groups WHERE status = 'approved'"
     params = []
 
-    if category and category != "All":
-        sql += " AND g.category = ?"
+    if category:
+        query += " AND category = ?"
         params.append(category)
-    if city and city != "All":
-        sql += " AND LOWER(g.city) = LOWER(?)"
-        params.append(city)
-    if mine:
-        uid = session.get("user_id")
-        if not uid:
-            return jsonify({"ok": True, "groups": []})
-        sql += " AND g.user_id = ?"
-        params.append(uid)
-    if q:
-        sql += " AND (LOWER(g.title) LIKE ? OR LOWER(g.description) LIKE ? OR LOWER(g.city) LIKE ?)"
-        like = f"%{q}%"
-        params.extend([like, like, like])
 
-    sql += " ORDER BY g.clicks DESC, g.id DESC"
-    rows = get_db().execute(sql, params).fetchall()
-    return jsonify({"ok": True, "groups": [dict(r) for r in rows]})
+    if country:
+        query += " AND country = ?"
+        params.append(country)
 
-@app.route("/api/groups", methods=["POST"])
-@login_required_json
-def create_group():
-    data = request.get_json(silent=True) or {}
-    title = (data.get("title") or "").strip()
-    category = (data.get("category") or "").strip()
-    city = (data.get("city") or "Harare").strip()
-    invite_url = (data.get("invite_url") or "").strip()
-    description = (data.get("description") or "").strip()
+    if search:
+        query += " AND (title LIKE ? OR description LIKE ?)"
+        params.append(f"%{search}%")
+        params.append(f"%{search}%")
 
-    if len(title) < 3 or len(title) > 80:
-        return jsonify({"ok": False, "error": "Group name must be 3–80 characters."}), 400
-    if category not in CATEGORIES:
-        return jsonify({"ok": False, "error": "Choose a valid category."}), 400
-    if not is_valid_whatsapp_invite(invite_url):
-        return jsonify({
-            "ok": False,
-            "error": "Provide a valid WhatsApp invite link (https://chat.whatsapp.com/...)."
-        }), 400
-    if len(description) > 280:
-        return jsonify({"ok": False, "error": "Description must be 280 characters or fewer."}), 400
+    query += " ORDER BY clicks DESC"
 
-    now = datetime.utcnow().isoformat() + "Z"
-    db = get_db()
-    cur = db.execute(
-        """INSERT INTO groups (user_id, title, category, city, invite_url, description, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        (session["user_id"], title, category, city or "Harare", invite_url, description, now),
+    with get_db_connection() as conn:
+        groups = conn.execute(query, params).fetchall()
+
+    return render_template(
+        "home.html",
+        groups=groups,
+        categories=CATEGORIES,
+        selected_category=category,
+        selected_country=country,
+        search_query=search,
     )
-    db.commit()
-    row = db.execute(
-        """SELECT g.*, u.username AS submitter
-           FROM groups g LEFT JOIN users u ON g.user_id = u.id WHERE g.id = ?""",
-        (cur.lastrowid,),
-    ).fetchone()
-    return jsonify({"ok": True, "group": dict(row)}), 201
 
-@app.route("/go/<int:gid>")
-def go_group(gid):
-    db = get_db()
-    row = db.execute("SELECT invite_url FROM groups WHERE id = ?", (gid,)).fetchone()
-    if not row or not is_valid_whatsapp_invite(row["invite_url"]):
-        return redirect(url_for("index"))
-    db.execute("UPDATE groups SET clicks = clicks + 1 WHERE id = ?", (gid,))
-    db.commit()
-    return redirect(row["invite_url"])
 
-@app.route("/api/groups/<int:gid>/report", methods=["POST"])
-def report_group(gid):
-    db = get_db()
-    cur = db.execute("UPDATE groups SET reports = reports + 1 WHERE id = ?", (gid,))
-    db.commit()
-    if cur.rowcount == 0:
-        return jsonify({"ok": False, "error": "Group not found."}), 404
-    return jsonify({"ok": True, "message": "Thanks—flagged for review."})
+@app.route("/submit", methods=["GET", "POST"])
+def submit():
+    if request.method == "POST":
+        title = request.form.get("title")
+        category = request.form.get("category")
+        country = request.form.get("country")
+        join_url = request.form.get("join_url")
+        description = request.form.get("description")
 
-@app.route("/api/groups/<int:gid>", methods=["DELETE"])
-@login_required_json
-def delete_group(gid):
-    db = get_db()
-    row = db.execute("SELECT user_id FROM groups WHERE id = ?", (gid,)).fetchone()
-    if not row:
-        return jsonify({"ok": False, "error": "Group not found."}), 404
-    if row["user_id"] != session["user_id"]:
-        return jsonify({"ok": False, "error": "You can only delete groups you submitted."}), 403
-    db.execute("DELETE FROM groups WHERE id = ?", (gid,))
-    db.commit()
-    return jsonify({"ok": True})
+        if not title or not category or not join_url or not country:
+            flash("Please fill in all required fields.")
+            return redirect(url_for("submit"))
 
-init_db()
+        # URL validation for whatsapp groups
+        if not re.match(r"^https://chat\.whatsapp\.com/.+", join_url):
+            flash("Invalid WhatsApp group link.")
+            return redirect(url_for("submit"))
+
+        with get_db_connection() as conn:
+            conn.execute(
+                "INSERT INTO groups (title, category, join_url, description, country) VALUES (?, ?, ?, ?, ?)",
+                (title, category, join_url, description, country),
+            )
+            conn.commit()
+
+        flash("Group submitted and awaiting admin approval.")
+        return redirect(url_for("home"))
+
+    return render_template("submit.html", categories=CATEGORIES)
+
+
+@app.route("/admin", methods=["GET", "POST"])
+def admin_login():
+    if request.method == "POST":
+        username = request.form.get("username")
+        password = request.form.get("password")
+
+        with get_db_connection() as conn:
+            user = conn.execute(
+                "SELECT * FROM users WHERE username = ? AND password_hash = ?",
+                (username, password),
+            ).fetchone()
+
+        if user:
+            session["admin_logged_in"] = True
+            return redirect(url_for("admin_dashboard"))
+        else:
+            flash("Invalid username or password.")
+
+    return render_template("login.html")
+
+
+@app.route("/admin/dashboard")
+def admin_dashboard():
+    if not session.get("admin_logged_in"):
+        return redirect(url_for("admin_login"))
+
+    filter_status = request.args.get("status", "pending")
+    with get_db_connection() as conn:
+        groups = conn.execute(
+            "SELECT * FROM groups WHERE status = ? ORDER BY created_at DESC",
+            (filter_status,),
+        ).fetchall()
+        logs = conn.execute(
+            "SELECT * FROM admin_activity ORDER BY performed_at DESC LIMIT 20"
+        ).fetchall()
+
+    return render_template(
+        "dashboard.html", groups=groups, logs=logs, current_status=filter_status
+    )
+
+
+@app.route("/admin/review/<int:id>/<action>", methods=["POST"])
+def review_group(id, action):
+    if not session.get("admin_logged_in"):
+        return redirect(url_for("admin_login"))
+
+    new_status = "approved" if action == "approve" else "rejected"
+    with get_db_connection() as conn:
+        conn.execute(
+            "UPDATE groups SET status = ? WHERE id = ?", (new_status, id)
+        )
+        conn.execute(
+            "INSERT INTO admin_activity (action, details) VALUES (?, ?)",
+            (f"Group {new_status}", f"Group ID {id}"),
+        )
+        conn.commit()
+
+    flash(f"Group {action}d.")
+    return redirect(
+        url_for("admin_dashboard", status=request.args.get("status", "pending"))
+    )
+
+
+@app.route("/admin/add", methods=["GET", "POST"])
+def admin_add_group():
+    if not session.get("admin_logged_in"):
+        return redirect(url_for("admin_login"))
+
+    if request.method == "POST":
+        title = request.form.get("title")
+        category = request.form.get("category")
+        country = request.form.get("country")
+        join_url = request.form.get("join_url")
+        description = request.form.get("description")
+
+        with get_db_connection() as conn:
+            conn.execute(
+                "INSERT INTO groups (title, category, join_url, description, country, status) VALUES (?, ?, ?, ?, ?, ?)",
+                (title, category, join_url, description, country, "approved"),
+            )
+            conn.commit()
+
+        flash("Group added successfully by admin.")
+        return redirect(url_for("admin_dashboard", status="approved"))
+
+    return render_template("add_group.html", categories=CATEGORIES)
+
+
+@app.route("/admin/logout")
+def admin_logout():
+    session.pop("admin_logged_in", None)
+    return redirect(url_for("admin_login"))
+
+
+@app.route("/group/click/<int:id>")
+def click_group(id):
+    with get_db_connection() as conn:
+        conn.execute(
+            "UPDATE groups SET clicks = clicks + 1 WHERE id = ?", (id,)
+        )
+        conn.commit()
+    return redirect(url_for("home"))
+
+
+@app.route("/rules")
+def rules():
+    return render_template("rules.html")
+
 
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 5000))
-    app.run(host="0.0.0.0", port=port, debug=False)
+    init_db()
+    app.run(host="0.0.0.0", port=5000)
