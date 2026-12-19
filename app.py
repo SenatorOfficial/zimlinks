@@ -267,6 +267,83 @@ def click_group(id):
 @app.route("/rules")
 def rules():
     return render_template("rules.html")
+from flask import Flask, request, jsonify
+from flask_sqlalchemy import SQLAlchemy
+from werkzeug.security import generate_password_hash, check_password_hash
+
+app = Flask(name)
+app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///zinlinks.db'
+app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+
+db = SQLAlchemy(app)
+
+class User(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(80), unique=True, nullable=False)
+    email = db.Column(db.String(120), unique=True, nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "username": self.username,
+            "email": self.email
+        }
+
+@app.route('/api/register', methods=['POST'])
+def register():
+    data = request.get_json()
+    if not data or not data.get('username') or not data.get('email') or not data.get('password'):
+        return jsonify({"error": "Missing required fields (username, email, password)"}), 400
+
+    if User.query.filter((User.username == data['username']) | (User.email == data['email'])).first():
+        return jsonify({"error": "Username or email already exists"}), 409
+
+    hashed_password = generate_password_hash(data['password'])
+    new_user = User(
+        username=data['username'],
+        email=data['email'],
+        password_hash=hashed_password
+    )
+
+    db.session.add(new_user)
+    db.session.commit()
+
+    return jsonify({"message": "User registered successfully", "user": new_user.to_dict()}), 201
+
+@app.route('/api/login', methods=['POST'])
+def login():
+    data = request.get_json()
+    if not data or not data.get('identifier') or not data.get('password'):
+        return jsonify({"error": "Missing identifier (username/email) or password"}), 400
+
+    identifier = data['identifier']
+    user = User.query.filter((User.username == identifier) | (User.email == identifier)).first()
+
+    if user and check_password_hash(user.password_hash, data['password']):
+        return jsonify({"message": "Login successful", "user": user.to_dict()}), 200
+
+    return jsonify({"error": "Invalid username/email or password"}), 401
+
+@app.route('/api/account-check', methods=['POST'])
+def account_check():
+    data = request.get_json()
+    if not data or not data.get('identifier'):
+        return jsonify({"error": "Missing identifier (username or email)"}), 400
+
+    identifier = data['identifier']
+    user = User.query.filter((User.username == identifier) | (User.email == identifier)).first()
+
+    if user:
+        return jsonify({"exists": True, "message": "Account exists"}), 200
+
+    return jsonify({"exists": False, "message": "Account does not exist"}), 404
+
+if name == 'main':
+    with app.app_context():
+        db.create_all()
+    app.run(debug=True)
+
 
 
 if __name__ == "__main__":
